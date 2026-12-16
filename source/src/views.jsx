@@ -7,6 +7,8 @@ import { CATS, DEFAULT_RUBRIC, PRESETS, SHAPE_INFO, applyPreset, grade, scoreMet
 import { AI_LEVELS, START_ELO, TIERS, eloToQuality, eloUpdate, leaderboardPlayers, makePlayer, tierOf } from './lib/game.js'
 import { synthFoot, hashStr, SHAPES } from './lib/synth.js'
 import { LOADING, uid } from './lib/store.js'
+import OnlineRanked, { OnlineLeaderboard } from './online.jsx'
+import * as net from './lib/online.js'
 
 const ME = '#3dff8b', THEM = '#ff4d6d'
 
@@ -119,10 +121,10 @@ export function Home({ app }) {
             ['Stays on your device', 'Images are analyzed in your browser. Nothing is uploaded, stored or published. Refresh and they are gone.'],
             ['You choose what is shared', 'Share cards leave your photo out unless you opt in, every time.'],
             ['Adults only', 'Battles and ranked play are for consenting adults 18+. Local opponents must confirm age and consent before scanning.'],
-            ['Report and block', 'Any opponent or leaderboard player can be reported or blocked. Blocked players never show up again.'],
+            ['Report and block', 'Any opponent or leaderboard player can be reported or blocked. Blocked players are never matched with you again.'],
           ].map(([t, d]) => <div key={t} className="panel p-5"><h3 className="font-display text-lg font-bold text-neon">{t}</h3><p className="mt-2 text-sm text-white/60">{d}</p></div>)}
         </div>
-        <p className="mt-6 text-sm text-white/45">Keep it fun and nonsexual: feet only, no other body parts. Online matchmaking, other players and the leaderboard are simulated in this version.</p>
+        <p className="mt-6 text-sm text-white/45">Keep it fun and nonsexual: feet only, no other body parts. Online ranked pairs real players and shares only handles, scores and foot outlines, never photos. Practice bots are simulated.</p>
       </section>
     </div>
   )
@@ -278,6 +280,26 @@ function ConsentForm({ name, setName, onOk }) {
 
 // ---------------- Ranked ----------------
 export function Ranked({ app }) {
+  const [report, setReport] = useState(null)
+  const tab = app.rankedTab
+  return (
+    <Page title="Ranked" sub="Climb the ladder. Every match moves your ELO.">
+      <Tabs value={tab} onChange={app.setRankedTab} items={[['online', 'Online'], ['bots', 'Practice vs bots']]} />
+      {tab === 'online' ? <OnlineRanked app={app} onReport={setReport} /> : <PracticeRanked app={app} />}
+      <ReportModal target={report} onClose={() => setReport(null)} app={app} />
+    </Page>
+  )
+}
+
+function Tabs({ value, onChange, items }) {
+  return (
+    <div className="mb-5 inline-flex rounded-md bg-coal-800 p-1" role="tablist">
+      {items.map(([id, label]) => <button key={id} role="tab" aria-selected={value === id} onClick={() => onChange(id)} className={`btn !min-h-[40px] !px-4 text-sm ${value === id ? 'bg-neon text-coal-950' : 'text-white/70 hover:text-neon'}`}>{label}</button>)}
+    </div>
+  )
+}
+
+function PracticeRanked({ app }) {
   const { profile } = app
   const [step, setStep] = useState('lobby')
   const [opp, setOpp] = useState(null)
@@ -304,7 +326,7 @@ export function Ranked({ app }) {
   }
 
   return (
-    <Page title="Ranked" sub="Climb the ladder. Every match moves your ELO.">
+    <>
       <div className="grid gap-5 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
         <aside className="panel h-fit p-5">
           <div className="flex items-center gap-4">
@@ -322,7 +344,7 @@ export function Ranked({ app }) {
           <div className="mt-5 space-y-1">
             {TIERS.map(x => <div key={x.name} className={`flex items-center justify-between rounded px-2 py-1 text-sm ${x.name === t.name ? 'bg-white/5' : ''}`}><span className="flex items-center gap-2"><TierBadge elo={x.min} size="sm" /><span style={{ color: x.color }}>{x.name}</span></span><span className="text-white/40">{x.min}+</span></div>)}
           </div>
-          <p className="mt-4 text-xs text-white/45">Matchmaking and opponents are simulated: they are bots with procedurally generated feet, rated near your ELO.</p>
+          <p className="mt-4 text-xs text-white/45">Practice ladder, separate from online ELO. Matchmaking and opponents are simulated: they are bots with procedurally generated feet, rated near your ELO.</p>
         </aside>
 
         <div>
@@ -373,7 +395,7 @@ export function Ranked({ app }) {
         </div>
       </div>
       <ReportModal target={report} onClose={() => setReport(null)} app={app} />
-    </Page>
+    </>
   )
 }
 
@@ -404,9 +426,14 @@ export function ReportModal({ target, onClose, app }) {
   return (
     <Modal open onClose={onClose} title={sent ? 'Report saved' : `Report ${target.name}`}>
       {sent ? (
-        <div className="space-y-4"><p className="text-white/70">Thanks. Your report is saved on this device{alsoBlock ? ' and the player is blocked' : ''}. In this version there is no server, so nothing is sent to moderators.</p><button className="btn-neon w-full" onClick={onClose}>Done</button></div>
+        <div className="space-y-4"><p className="text-white/70">Thanks. {target.online ? `Your report was sent${alsoBlock ? ' and the player is blocked' : ''}. Blocked players are never matched with you again.` : `Your report is saved on this device${alsoBlock ? ' and the player is blocked' : ''}. This is a practice bot, so nothing is sent to a server.`}</p><button className="btn-neon w-full" onClick={onClose}>Done</button></div>
       ) : (
-        <form className="space-y-3" onSubmit={e => { e.preventDefault(); app.addReport({ id: target.id, name: target.name, reason, details }); if (alsoBlock) app.block(target); setSent(true) }}>
+        <form className="space-y-3" onSubmit={async e => {
+          e.preventDefault()
+          app.addReport({ id: target.id, name: target.name, reason, details })
+          if (target.online) { try { await net.report(target.id, reason, details, target.matchId); if (alsoBlock) await net.block(target.id) } catch { /* saved locally */ } }
+          if (alsoBlock) app.block(target); setSent(true)
+        }}>
           {['Inappropriate image', 'Not a foot', 'Sexual content', 'Suspected minor', 'Harassment or hate', 'Cheating', 'Other'].map(r => (
             <label key={r} className="flex min-h-[40px] items-center gap-3 rounded-md bg-coal-900 px-3"><input type="radio" name="reason" checked={reason === r} onChange={() => setReason(r)} /><span className="text-white/85">{r}</span></label>
           ))}
@@ -430,8 +457,17 @@ export function Leaderboard({ app }) {
   const rows = [...all.filter(p => !blockedIds.has(p.id)), me].sort((a, b) => b.elo - a.elo).map((p, i) => ({ ...p, rank: i + 1 }))
     .filter(p => (tier === 'All' || tierOf(p.elo).name === tier) && p.name.toLowerCase().includes(q.toLowerCase()))
   const hidden = all.filter(p => blockedIds.has(p.id)).length
+  const [tab, setTab] = useState('online')
+  if (tab === 'online') return (
+    <Page title="Leaderboard" sub="Season 1 online standings.">
+      <Tabs value={tab} onChange={setTab} items={[['online', 'Online players'], ['bots', 'Practice bots']]} />
+      <OnlineLeaderboard app={app} onReport={setReport} />
+      <ReportModal target={report} onClose={() => setReport(null)} app={app} />
+    </Page>
+  )
   return (
-    <Page title="Leaderboard" sub="Season 1 standings." right={<SimTag>Simulated players</SimTag>}>
+    <Page title="Leaderboard" sub="Practice ladder." right={<SimTag>Simulated players</SimTag>}>
+      <Tabs value={tab} onChange={setTab} items={[['online', 'Online players'], ['bots', 'Practice bots']]} />
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <input id="lb-search" className="input max-w-xs" placeholder="Search players" value={q} onChange={e => setQ(e.target.value)} aria-label="Search players" />
         <div className="flex flex-wrap gap-1">
@@ -572,7 +608,7 @@ export function Rubric({ app }) {
           <section className="panel p-5">
             <h2 className="font-display text-xl font-bold text-white">Blocked players</h2>
             {!app.blocked.length ? <p className="mt-2 text-sm text-white/50">Nobody blocked.</p> : (
-              <ul className="mt-2 space-y-1">{app.blocked.map(b => <li key={b.id} className="flex items-center justify-between rounded bg-coal-900 px-3 py-1"><span className="text-white/80">{b.name}</span><button className="px-2 py-2 text-sm text-neon" onClick={() => app.unblock(b.id)}>Unblock</button></li>)}</ul>
+              <ul className="mt-2 space-y-1">{app.blocked.map(b => <li key={b.id} className="flex items-center justify-between rounded bg-coal-900 px-3 py-1"><span className="text-white/80">{b.name}</span><button className="px-2 py-2 text-sm text-neon" onClick={() => { if (b.online) net.unblock(b.id).catch(() => {}); app.unblock(b.id) }}>Unblock</button></li>)}</ul>
             )}
             <h3 className="mt-4 font-display text-white">Reports you filed</h3>
             {!app.reports.length ? <p className="mt-1 text-sm text-white/50">None.</p> : <ul className="mt-1 space-y-1 text-sm text-white/60">{app.reports.map((x, i) => <li key={i}>{x.name}: {x.reason} · {new Date(x.at).toLocaleDateString()}</li>)}</ul>}

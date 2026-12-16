@@ -21,6 +21,8 @@ export default function App() {
   const [prefs, setPrefs] = usePersist('tm_prefs', { sound: true, photoOnCards: false })
   const [lastResult, setLastResult] = useState(null) // in memory only, never persisted
   const [under, setUnder] = useState(false)
+  const [online, setOnline] = useState(null)
+  const [rankedTab, setRankedTab] = useState('online')
 
   useEffect(() => { const f = () => { setRoute(readHash()); setMenu(false); window.scrollTo(0, 0) }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
   const go = useCallback(r => { if (location.hash.replace('#', '') === r) { window.scrollTo(0, 0); return } location.hash = r }, [])
@@ -29,13 +31,14 @@ export default function App() {
   const app = {
     go, profile, setProfile, rubric: { ...DEFAULT_RUBRIC, ...rubric, weights: { ...DEFAULT_RUBRIC.weights, ...(rubric.weights || {}) } }, setRubric, rubricName,
     history, addHistory: e => setHistory(h => [{ id: uid(), at: Date.now(), ...e }, ...h].slice(0, 200)), clearHistory: () => setHistory([]),
-    blocked, block: p => setBlocked(b => b.some(x => x.id === p.id) ? b : [...b, { id: p.id, name: p.name }]), unblock: id => setBlocked(b => b.filter(x => x.id !== id)),
+    blocked, block: p => setBlocked(b => b.some(x => x.id === p.id) ? b : [...b, { id: p.id, name: p.name, online: !!p.online }]), unblock: id => setBlocked(b => b.filter(x => x.id !== id)),
     reports, addReport: r => setReports(x => [{ ...r, at: Date.now() }, ...x]),
-    prefs, setPrefs, lastResult, setLastResult,
+    prefs, setPrefs, lastResult, setLastResult, online, setOnline, rankedTab, setRankedTab: t => { setRankedTab(t); window.scrollTo(0, 0) },
     wipe: () => { clearAll(); setProfile({ handle: '', elo: START_ELO, wins: 0, losses: 0, draws: 0, adult: true, agreed: true }); setRubric(DEFAULT_RUBRIC); setHistory([]); setBlocked([]); setReports([]); setPrefs({ sound: true, photoOnCards: false }); setLastResult(null) },
   }
   const View = ROUTES[route]
-  const t = tierOf(profile.elo)
+  const shownElo = online?.elo ?? profile.elo
+  const t = tierOf(shownElo)
 
   if (under) return <Gate><h1 className="font-display text-4xl font-bold text-white">Adults only</h1><p className="mt-3 text-white/65">ToeMoggle is for people 18 and older. Come back when you’re 18.</p><button className="btn-ghost mt-6" onClick={() => setUnder(false)}>Go back</button></Gate>
   if (!profile.adult || !profile.agreed) return <AgeGate onEnter={handle => setProfile(p => ({ ...p, adult: true, agreed: true, handle: handle || p.handle }))} onUnder={() => setUnder(true)} />
@@ -51,7 +54,7 @@ export default function App() {
             {NAV.map(([id, label]) => <a key={id} href={'#' + id} className={`rounded px-3 py-2 text-sm font-semibold transition ${route === id ? 'bg-neon/10 text-neon' : 'text-white/65 hover:text-neon'}`}>{label}</a>)}
           </nav>
           <div className="flex items-center gap-2">
-            <a href="#ranked" className="hidden items-center gap-2 rounded-full border border-white/10 py-1 pl-1 pr-3 sm:flex" title="Your rank"><TierBadge elo={profile.elo} size="sm" /><span className="font-display text-sm" style={{ color: t.color }}>{profile.elo}</span></a>
+            <a href="#ranked" className="hidden items-center gap-2 rounded-full border border-white/10 py-1 pl-1 pr-3 sm:flex" title="Your rank"><TierBadge elo={shownElo} size="sm" /><span className="font-display text-sm" style={{ color: t.color }}>{shownElo}</span></a>
             <button className="btn-ghost !min-h-[42px] !px-3 lg:hidden" onClick={() => setMenu(m => !m)} aria-expanded={menu} aria-label="Menu">{menu ? '✕' : '☰'}</button>
           </div>
         </div>
@@ -66,7 +69,7 @@ export default function App() {
         <div className="mx-auto grid max-w-[1240px] gap-6 px-4 py-10 md:grid-cols-[minmax(0,1fr)_auto]">
           <div>
             <div className="flex items-center gap-2 font-display text-lg font-bold"><FootGlyph className="h-6 w-6 text-neon" /><span>TOE<span className="text-neon">MOGGLE</span></span></div>
-            <p className="mt-2 max-w-xl text-sm text-white/50">Forget the face card. Check the foot card. An entertainment game for adults. Scores come from a customizable rubric, not a medical, health or beauty standard. Feet only, keep it nonsexual. Images are processed locally and never stored. Online opponents, matchmaking and the leaderboard are simulated.</p>
+            <p className="mt-2 max-w-xl text-sm text-white/50">Forget the face card. Check the foot card. An entertainment game for adults. Scores come from a customizable rubric, not a medical, health or beauty standard. Feet only, keep it nonsexual. Images are processed locally and never stored. Online ranked pairs real players and shares only handles, scores and outlines. Practice bots are simulated.</p>
           </div>
           <nav className="flex flex-wrap gap-x-5 gap-y-2 text-sm" aria-label="Footer">
             {NAV.map(([id, label]) => <a key={id} href={'#' + id} className="text-white/60 hover:text-neon">{label}</a>)}

@@ -6,7 +6,7 @@ import { Radar, useCountUp, SimTag } from './ui.jsx'
 
 // Countdown, then a category-by-category reveal, then the winner.
 export default function Arena({ left, right, rubric, sound, onFinish, children }) {
-  const L = scoreMetrics(left.result.metrics, rubric), R = scoreMetrics(right.result.metrics, rubric)
+  const L = left.scored || scoreMetrics(left.result.metrics, rubric), R = right.scored || scoreMetrics(right.result.metrics, rubric)
   const [count, setCount] = useState(3)
   const [shown, setShown] = useState(0)
   const [done, setDone] = useState(false)
@@ -45,8 +45,10 @@ export default function Arena({ left, right, rubric, sound, onFinish, children }
             <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
               <span className="font-display text-base font-bold sm:text-lg" style={{ color: p.color }}>{p.name}</span>
               {p.result.simulated && <SimTag />}
+              {p.result.remote && <span className="chip bg-neon/10 text-neon">Live player</span>}
             </div>
             <FootOverlay source={p.result.img} geo={p.result.geo} maxH={300} />
+            {p.result.remote && <p className="mt-1 text-center text-[11px] text-white/45">Outline only. Their photo stays on their phone.</p>}
             <div className="mt-2 text-center font-display text-xs text-white/60 sm:text-sm">{p.result.metrics.shape} · {k ? wr : wl} category wins</div>
           </div>
         ))}
