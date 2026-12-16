@@ -35,7 +35,7 @@ const loadImage = file => new Promise((res, rej) => {
   im.src = url
 })
 
-export default function Scanner({ label = 'Your foot', onDone, sound, auto, lastResult, accent = '#3dff8b', compact }) {
+export default function Scanner({ label = 'Your foot', onDone, sound, auto, lastResult, accent = '#3dff8b', compact, liveOnly }) {
   const [phase, setPhase] = useState(auto ? 'scanning' : 'pick') // pick | align | camera | confirm | scanning | error
   const [pending, setPending] = useState(null)
   const [raw, setRaw] = useState(null)
@@ -180,17 +180,24 @@ export default function Scanner({ label = 'Your foot', onDone, sound, auto, last
               <PositionTips compact />
             </div>
           </div>
+          {liveOnly ? (
+            <div className="mt-4">
+              <button className="btn-neon w-full text-lg" onClick={openCamera}>Start live camera</button>
+              <p className="mt-2 text-xs text-volt">Ranked is live camera only: no uploads or saved photos, so every match is a fresh scan.</p>
+            </div>
+          ) : (
           <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
             <button className="btn-neon" onClick={() => fileRef.current?.click()}>Upload photo</button>
             <button className="btn-ghost" onClick={() => shotRef.current?.click()}>Take photo</button>
             <button className="btn-ghost" onClick={openCamera}>Live camera</button>
             <button className="btn-ghost" onClick={demo}>Demo foot</button>
           </div>
-          {lastResult?.ok && <button className="btn-ghost mt-2 w-full" onClick={() => startScan({ ...lastResult, id: uid(), at: Date.now() })}>Reuse my last scan from this session</button>}
+          )}
+          {!liveOnly && lastResult?.ok && <button className="btn-ghost mt-2 w-full" onClick={() => startScan({ ...lastResult, id: uid(), at: Date.now() })}>Reuse my last scan from this session</button>}
           <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={e => { onFile(e.target.files?.[0]); e.target.value = '' }} />
           <input ref={shotRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { onFile(e.target.files?.[0]); e.target.value = '' }} />
           <p className="mt-2 text-xs text-white/50">AI foot detection: {ai === 'ready' ? <span className="text-neon">ready, runs on this device</span> : ai === 'loading' ? 'loading model…' : ai === 'failed' ? <span className="text-volt">unavailable here, using the basic detector</span> : 'starting…'}</p>
-          {camErr && <p className="mt-3 rounded-md border border-volt/30 bg-volt/5 p-3 text-sm text-volt">{camErr}</p>}
+          {camErr && <p className="mt-3 rounded-md border border-volt/30 bg-volt/5 p-3 text-sm text-volt">{liveOnly ? 'Ranked needs your live camera. Allow camera access for this site in your browser settings, then try again.' : camErr}</p>}
           <p className="mt-3 text-xs text-white/45">Processed on this device only. Photos are never uploaded or saved, and disappear when you leave or refresh.</p>
         </div>
       )}
@@ -250,7 +257,7 @@ export default function Scanner({ label = 'Your foot', onDone, sound, auto, last
           <div className="mt-3"><PositionTips compact /></div>
           <div className="mt-3 flex flex-wrap gap-2">
             <button className="btn-ghost" onClick={retake}>Try again</button>
-            <button className="btn-ghost" onClick={demo}>Use demo foot</button>
+            {!liveOnly && <button className="btn-ghost" onClick={demo}>Use demo foot</button>}
           </div>
         </div>
       )}

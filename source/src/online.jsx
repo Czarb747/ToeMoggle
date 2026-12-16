@@ -8,7 +8,7 @@ import { tierOf, TIERS } from './lib/game.js'
 import * as net from './lib/online.js'
 
 const ME = '#3dff8b', THEM = '#ff4d6d'
-const SITE = 'https://czarb747.github.io/toemoggle/'
+const SITE = 'https://czarb747.github.io/ToeMoggle/'
 
 // sign in once per page load and share the result
 let signing = null
@@ -164,7 +164,7 @@ export default function OnlineRanked({ app, onReport }) {
               <div className="flex gap-2"><button className="btn-ghost !min-h-[40px]" onClick={() => onReport({ id: opp.id, name: opp.handle, online: true, matchId })}>Report</button><button className="btn-danger !min-h-[40px]" onClick={async () => { await net.block(opp.id).catch(() => {}); app.block({ id: opp.id, name: opp.handle, online: true }); setStep('lobby') }}>Block</button></div>
             </div>
             <p className="text-sm text-white/60">Match found. You have 3 minutes to scan.</p>
-            <Scanner key={matchId} label="Scan your foot to lock in" sound={app.prefs.sound} lastResult={app.lastResult} onDone={onScan} />
+            <Scanner key={matchId} liveOnly label="Scan your foot to lock in" sound={app.prefs.sound} onDone={onScan} />
           </div>
         )}
         {step === 'waiting' && (
