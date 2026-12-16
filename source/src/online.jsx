@@ -6,6 +6,8 @@ import { TierBadge } from './components/ui.jsx'
 import { DEFAULT_RUBRIC, scoreMetrics } from './lib/rubric.js'
 import { tierOf, TIERS } from './lib/game.js'
 import * as net from './lib/online.js'
+import { joinChannel, liveSender } from './lib/live.js'
+import { OpponentLive, EmoteBar, useBubbles, Bubbles } from './components/LivePanel.jsx'
 
 const ME = '#3dff8b', THEM = '#ff4d6d'
 const SITE = 'https://czarb747.github.io/ToeMoggle/'
@@ -48,6 +50,22 @@ export default function OnlineRanked({ app, onReport }) {
   const [myId, setMyId] = useState(null)
   const timer = useRef(null)
   const p = app.online
+  const chRef = useRef(null)
+  const [oppLive, setOppLive] = useState(null)
+  const [theirBubbles, pushTheir] = useBubbles()
+  const [myBubbles, pushMine] = useBubbles()
+  const sendLive = useRef(liveSender(chRef)).current
+  useEffect(() => {
+    if (!matchId) return
+    setOppLive(null)
+    const ch = joinChannel('m-' + matchId, (ev, pl) => {
+      if (ev === 'live') setOppLive(pl)
+      if (ev === 'emote') pushTheir(String(pl.text || ''))
+    })
+    chRef.current = ch
+    return () => { ch.close(); chRef.current = null }
+  }, [matchId]) // eslint-disable-line
+  const emote = text => { chRef.current?.send('emote', { text }); pushMine(text) }
 
   useEffect(() => { net.me().then(setMyId) }, [conn.status])
   useEffect(() => () => { clearInterval(timer.current); net.leaveQueue() }, [])
@@ -163,18 +181,28 @@ export default function OnlineRanked({ app, onReport }) {
               </div>
               <div className="flex gap-2"><button className="btn-ghost !min-h-[40px]" onClick={() => onReport({ id: opp.id, name: opp.handle, online: true, matchId })}>Report</button><button className="btn-danger !min-h-[40px]" onClick={async () => { await net.block(opp.id).catch(() => {}); app.block({ id: opp.id, name: opp.handle, online: true }); setStep('lobby') }}>Block</button></div>
             </div>
-            <p className="text-sm text-white/60">Match found. You have 3 minutes to scan.</p>
-            <Scanner key={matchId} liveOnly label="Scan your foot to lock in" sound={app.prefs.sound} onDone={onScan} />
+            <p className="text-sm text-white/60">Match found. You have 3 minutes to scan. You'll see their live tracking mesh, and they'll see yours.</p>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="relative"><Scanner key={matchId} liveOnly compact label="You" sound={app.prefs.sound} onDone={onScan} onLive={sendLive} /><Bubbles items={myBubbles} /></div>
+              <OpponentLive name={oppName} live={oppLive} bubbles={theirBubbles} />
+            </div>
+            <EmoteBar onSend={emote} />
           </div>
         )}
         {step === 'waiting' && (
-          <div className="panel grid min-h-[300px] place-items-center p-8 text-center">
+          <div className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+          <div className="panel relative grid min-h-[300px] place-items-center p-8 text-center"><Bubbles items={myBubbles} />
             <div>
               <div className="relative mx-auto h-20 w-20 rounded-full border-2 border-neon ring-pulse" />
               <p className="mt-5 font-display text-2xl text-neon">Locked in. Waiting for {oppName} to scan…</p>
               <p className="mt-1 text-sm text-white/50">{match && match.created_at ? `Match timer ${Math.max(0, 180 - Math.floor((Date.now() - new Date(match.created_at)) / 1000))}s` : ''}</p>
               {match && Date.now() - new Date(match.created_at) > 180000 && <button className="btn-neon mt-4" onClick={claim}>Opponent timed out: claim the win</button>}
             </div>
+          </div>
+          <OpponentLive name={oppName} live={oppLive} bubbles={theirBubbles} />
+          </div>
+          <EmoteBar onSend={emote} />
           </div>
         )}
         {step === 'fight' && match && mine && (
@@ -186,7 +214,9 @@ export default function OnlineRanked({ app, onReport }) {
               const d = match[meSide + '_delta']
               app.addHistory({ mode: 'Ranked · Online', opponent: oppName, you: +(match[meSide + '_overall'] || 0), them: +(match[themSide + '_overall'] || 0), result: match.winner === myId ? 'Win' : match.winner ? 'Loss' : 'Draw', elo: d, simulated: false })
             }}>
-            <div className="panel anim-pop mt-4 p-5 text-center">
+            <div className="panel anim-pop relative mt-4 p-5 text-center">
+              <Bubbles items={theirBubbles} />
+              <div className="mb-4 flex justify-center"><EmoteBar onSend={emote} /></div>
               {forfeit && <p className="mb-2 text-sm text-volt">Decided by forfeit: one player never scanned.</p>}
               <div className={`font-display text-5xl font-bold ${(match[meSide + '_delta'] ?? 0) >= 0 ? 'text-neon text-glow' : 'text-hot'}`}>{(match[meSide + '_delta'] ?? 0) >= 0 ? '+' : ''}{match[meSide + '_delta'] ?? 0} ELO</div>
               <p className="mt-1 text-white/60">{match[meSide + '_elo']} → {(match[meSide + '_elo'] ?? 0) + (match[meSide + '_delta'] ?? 0)} · {tierOf((match[meSide + '_elo'] ?? 0) + (match[meSide + '_delta'] ?? 0)).name}</p>

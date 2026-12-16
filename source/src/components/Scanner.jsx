@@ -35,7 +35,7 @@ const loadImage = file => new Promise((res, rej) => {
   im.src = url
 })
 
-export default function Scanner({ label = 'Your foot', onDone, sound, auto, lastResult, accent = '#3dff8b', compact, liveOnly }) {
+export default function Scanner({ label = 'Your foot', onDone, sound, auto, lastResult, accent = '#3dff8b', compact, liveOnly, stream, onLive }) {
   const [phase, setPhase] = useState(auto ? 'scanning' : 'pick') // pick | align | camera | confirm | scanning | error
   const [pending, setPending] = useState(null)
   const [raw, setRaw] = useState(null)
@@ -53,13 +53,15 @@ export default function Scanner({ label = 'Your foot', onDone, sound, auto, last
   const [ai, setAi] = useState(aiStatus)
   useEffect(() => { if (!auto) loadSegmenter(); return onAiStatus(setAi) }, []) // eslint-disable-line
 
+  const live = useRef(onLive); live.current = onLive
+  const emit = st => { try { live.current?.(st) } catch { /* ignore */ } }
   const stopCam = () => { streamRef.current?.getTracks().forEach(t => t.stop()); streamRef.current = null }
   useEffect(() => stopCam, [])
 
   const toConfirm = (res, back) => {
     setFrom(back)
     if (!res.ok) { setErr(res.reason); setPhase('error'); return }
-    setPending(res); setPhase('confirm')
+    setPending(res); setPhase('confirm'); emit({ phase: 'confirm', geo: res.geo })
   }
   const startScan = res => {
     if (!res.ok) { setErr(res.reason); setPhase('error'); return }
@@ -81,9 +83,9 @@ export default function Scanner({ label = 'Your foot', onDone, sound, auto, last
       const p = Math.min(1, (now - start) / dur)
       setProgress(p)
       const tick = Math.floor(p * 20)
-      if (tick !== lastTick) { lastTick = tick; sfx(sound, 420 + tick * 30, 0.03, 'sine', 0.02) }
+      if (tick !== lastTick) { lastTick = tick; sfx(sound, 420 + tick * 30, 0.03, 'sine', 0.02); emit({ phase: 'scanning', geo: pending.geo, progress: p }) }
       if (p < 1) raf = requestAnimationFrame(step)
-      else { sfx(sound, 1046, 0.18, 'triangle', 0.05); onDone(pending) }
+      else { sfx(sound, 1046, 0.18, 'triangle', 0.05); emit({ phase: 'done', geo: pending.geo, progress: 1 }); onDone(pending) }
     }
     raf = requestAnimationFrame(step)
     return () => cancelAnimationFrame(raf)
@@ -104,6 +106,7 @@ export default function Scanner({ label = 'Your foot', onDone, sound, auto, last
         const a = analyzePixels({ data: px.data, w: c.width, h: c.height }, { mask })
         const good = a.ok && a.confidence > 0.55
         setLiveGeo(good ? a.geo : null)
+        emit({ phase: 'camera', geo: good ? a.geo : null })
         const mc = maskRef.current
         if (mc) {
           mc.width = c.width; mc.height = c.height
@@ -123,11 +126,16 @@ export default function Scanner({ label = 'Your foot', onDone, sound, auto, last
 
   const openCamera = async () => {
     setCamErr('')
+    if (stream) {
+      setPhase('camera'); emit({ phase: 'camera', geo: null })
+      requestAnimationFrame(() => { if (videoRef.current) { videoRef.current.srcObject = stream; videoRef.current.play().catch(() => {}) } })
+      return
+    }
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('unsupported')
       const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false })
       streamRef.current = s
-      setPhase('camera')
+      setPhase('camera'); emit({ phase: 'camera', geo: null })
       requestAnimationFrame(() => { if (videoRef.current) { videoRef.current.srcObject = s; videoRef.current.play().catch(() => {}) } })
     } catch (e) {
       setCamErr(e?.name === 'NotAllowedError' || e?.name === 'SecurityError'

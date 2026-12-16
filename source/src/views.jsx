@@ -9,6 +9,7 @@ import { synthFoot, hashStr, SHAPES } from './lib/synth.js'
 import { LOADING, uid } from './lib/store.js'
 import OnlineRanked, { OnlineLeaderboard } from './online.jsx'
 import * as net from './lib/online.js'
+import FriendMatch from './friend.jsx'
 
 const ME = '#3dff8b', THEM = '#ff4d6d'
 
@@ -229,8 +230,16 @@ export function Battle({ app }) {
             <p className="mt-1 text-sm text-white/55">Pass the device to another consenting adult. Both feet stay on this device.</p>
             <span className="mt-3 inline-block font-display text-neon">Set up →</span>
           </button>
+          <button className="panel p-5 text-left transition hover:shadow-neon focus:outline-none focus-visible:ring-2 focus-visible:ring-neon md:col-span-full" onClick={() => setStep('friend')}>
+            <span className="chip bg-hot/15 text-hot">Live video · invite code</span>
+            <h3 className="mt-3 font-display text-2xl font-bold text-white">Friend video match</h3>
+            <p className="mt-1 text-sm text-white/55">Make a code, send it to a friend, and battle over live video, each on your own phone. Video goes straight between your two phones, with an on-device nudity check that ends the call if it triggers. No audio.</p>
+            <span className="mt-3 inline-block font-display text-neon">Start →</span>
+          </button>
         </div>
       )}
+
+      {step === 'friend' && <FriendMatch app={app} onExit={() => setStep('setup')} />}
 
       <Modal open={consent} onClose={() => setConsent(false)} title="Player 2 check-in">
         <ConsentForm name={p2name} setName={setP2name} onOk={() => { setConsent(false); setStep('scan1') }} />
