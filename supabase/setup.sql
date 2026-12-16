@@ -181,3 +181,10 @@ end $$;
 revoke execute on function public._settle(uuid, uuid) from public, anon, authenticated;
 revoke execute on function public.ensure_profile(text), public.find_match(), public.leave_queue(), public.submit_scan(uuid, jsonb, text, jsonb), public.claim_timeout(uuid) from public, anon;
 grant execute on function public.ensure_profile(text), public.find_match(), public.leave_queue(), public.submit_scan(uuid, jsonb, text, jsonb), public.claim_timeout(uuid) to authenticated;
+
+-- table access for signed-in players (row-level security above still limits what each player sees)
+grant usage on schema public to anon, authenticated;
+grant select on public.profiles to anon, authenticated;
+grant select on public.matches to authenticated;
+grant insert on public.reports to authenticated;
+grant select, insert, update, delete on public.blocks to authenticated;
