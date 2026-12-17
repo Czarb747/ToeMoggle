@@ -2,18 +2,24 @@
 import { client, packGeo } from './online.js'
 
 export function joinChannel(name, onMsg) {
-  const ch = client().channel(name, { config: { broadcast: { self: false, ack: false } } })
   const handlers = ['live', 'emote', 'hello', 'offer', 'answer', 'ice', 'result', 'rematch', 'end', 'scan', 'bye']
-  handlers.forEach(ev => ch.on('broadcast', { event: ev }, ({ payload }) => onMsg(ev, payload)))
-  let ready = false
+  let ch = null, ready = false, closed = false
   const queue = []
-  ch.subscribe(status => {
-    if (status === 'SUBSCRIBED') { ready = true; while (queue.length) ch.send(queue.shift()); onMsg('_ready', {}) }
-    if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') onMsg('_error', { status })
+  // Supabase hands back an existing channel with the same name, even a closed one, which never
+  // reconnects. Remove any old copy first so rejoining a code works without a page refresh.
+  const old = client().getChannels().filter(c => c.topic === 'realtime:' + name)
+  Promise.all(old.map(c => client().removeChannel(c).catch(() => {}))).then(() => {
+    if (closed) return
+    ch = client().channel(name, { config: { broadcast: { self: false, ack: false } } })
+    handlers.forEach(ev => ch.on('broadcast', { event: ev }, ({ payload }) => onMsg(ev, payload)))
+    ch.subscribe(status => {
+      if (status === 'SUBSCRIBED') { ready = true; while (queue.length) ch.send(queue.shift()); onMsg('_ready', {}) }
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') onMsg('_error', { status })
+    })
   })
   return {
-    send(event, payload = {}) { const m = { type: 'broadcast', event, payload }; if (ready) ch.send(m); else queue.push(m) },
-    close() { try { client().removeChannel(ch) } catch { /* ignore */ } },
+    send(event, payload = {}) { const m = { type: 'broadcast', event, payload }; if (ready && ch) ch.send(m); else if (queue.length < 200) queue.push(m) },
+    close() { closed = true; ready = false; if (ch) { try { client().removeChannel(ch) } catch { /* ignore */ } } },
   }
 }
 

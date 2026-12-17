@@ -32,6 +32,8 @@ export default function FriendMatch({ app, onExit }) {
   const localRef = useRef(null), remoteRef = useRef(null)
   const streamRef = useRef(null), pcRef = useRef(null), chRef = useRef(null)
   const iceQ = useRef([]), stops = useRef([]), hostRef = useRef(false), okRef = useRef(false)
+  const sidRef = useRef(Math.random().toString(36).slice(2, 10)), peerSid = useRef(''), gotOffer = useRef(false), offerAt = useRef(0)
+  useEffect(() => { loadModerator().catch(() => {}) }, [])
   const sendLive = useRef(liveSender(chRef)).current
   const myName = app.profile.handle || 'You'
 
@@ -54,7 +56,7 @@ export default function FriendMatch({ app, onExit }) {
     streamRef.current = s
     if (localRef.current) { localRef.current.srcObject = s; localRef.current.play().catch(() => {}) }
     // check my own outgoing video too: stop sending if it flags
-    stops.current.push(watch(() => localRef.current, { every: 1500, onFlag: () => { s.getVideoTracks().forEach(t => (t.enabled = false)); endCall('moderation-self') } }))
+    stops.current.push(watch(() => localRef.current, { every: 2500, onFlag: () => { s.getVideoTracks().forEach(t => (t.enabled = false)); endCall('moderation-self') } }))
     return s
   }
 
@@ -68,7 +70,7 @@ export default function FriendMatch({ app, onExit }) {
       if (v && v.srcObject !== e.streams[0]) {
         v.srcObject = e.streams[0]; v.play().catch(() => {})
         setRemoteOk(false)
-        stops.current.push(watch(() => remoteRef.current, { every: 1000, onCheck: f => { if (f) { okRef.current = false; setRemoteOk(false) } else if (remoteRef.current?.videoWidth) { okRef.current = true; setRemoteOk(true) } }, onFlag: () => { okRef.current = false; setRemoteOk(false); endCall('moderation') } }))
+        stops.current.push(watch(() => remoteRef.current, { every: 1500, onCheck: f => { if (f) { okRef.current = false; setRemoteOk(false) } else if (remoteRef.current?.videoWidth) { okRef.current = true; setRemoteOk(true) } }, onFlag: () => { okRef.current = false; setRemoteOk(false); endCall('moderation') } }))
       }
       setStep(s => (s === 'connecting' ? 'call' : s))
     }
@@ -81,13 +83,24 @@ export default function FriendMatch({ app, onExit }) {
     try {
       if (ev === 'hello' && hostRef.current) {
         setFriendName(String(pl.name || 'Friend').slice(0, 18))
-        chRef.current.send('hello', { name: app.profile.handle || 'Friend' })
+        const cur = pcRef.current, st = cur?.connectionState
+        if (cur && peerSid.current === pl.sid && st !== 'failed' && st !== 'closed') {
+          // same friend asking again: resend our offer if they never answered
+          if (!cur.remoteDescription && cur.localDescription && Date.now() - offerAt.current > 3000) { offerAt.current = Date.now(); chRef.current.send('offer', { sdp: cur.localDescription.toJSON() }) }
+          return
+        }
+        peerSid.current = pl.sid || ''
+        iceQ.current = []
+        chRef.current.send('hello', { name: app.profile.handle || 'Friend', sid: sidRef.current })
         const pc = makePC()
+        offerAt.current = Date.now()
         const offer = await pc.createOffer(); await pc.setLocalDescription(offer)
         chRef.current.send('offer', { sdp: pc.localDescription.toJSON() })
       }
       if (ev === 'hello' && !hostRef.current) setFriendName(String(pl.name || 'Friend').slice(0, 18))
       if (ev === 'offer' && !hostRef.current) {
+        if (pcRef.current?.remoteDescription?.sdp === pl.sdp?.sdp) return
+        gotOffer.current = true
         const pc = makePC()
         await pc.setRemoteDescription(pl.sdp)
         for (const c of iceQ.current.splice(0)) await pc.addIceCandidate(c).catch(() => {})
@@ -128,7 +141,18 @@ export default function FriendMatch({ app, onExit }) {
       const ch = joinChannel('f-' + c, (ev, pl) => onMsgRef.current(ev, pl))
       chRef.current = ch
       setHost(asHost); setCode(c); setStep('connecting')
-      if (!asHost) ch.send('hello', { name: app.profile.handle || 'Friend' })
+      if (!asHost) {
+        gotOffer.current = false
+        const hi = () => ch.send('hello', { name: app.profile.handle || 'Friend', sid: sidRef.current })
+        hi()
+        let tries = 0
+        const iv = setInterval(() => {
+          if (gotOffer.current || chRef.current !== ch) { clearInterval(iv); return }
+          tries++; hi()
+          if (tries === 12) setErr('Still looking for that match. Check the code, and make sure your friend is on the code screen.')
+        }, 2500)
+        stops.current.push(() => clearInterval(iv))
+      }
     } catch (e) {
       cleanup()
       setErr(e?.name === 'NotAllowedError' ? 'Camera access was blocked. Allow the camera for this site and try again.' : e.message || 'Could not start the camera.')

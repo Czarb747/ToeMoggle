@@ -56,15 +56,15 @@ export function scoreMetrics(m, rub = DEFAULT_RUBRIC) {
   else if (rub.shapePref === m.shape) shape = 86 + 14 * m.shapeConf
   else shape = 42 + 26 * m.shapeConf
   const s = {
-    toeAlignment: lin(m.alignRms, 0.018, 0.045),
+    toeAlignment: lin(m.alignRms, 0.018, 0.06),
     symmetry: lin(-m.symmetry, -0.95, -0.84),
-    arch: gauss(m.archIndex, archT, 0.05),
-    toeRatio: gauss(m.toeRatio, rub.toeRatioTarget, 0.045),
-    heel: gauss(m.heelRatio, rub.heelTarget, 0.06),
+    arch: gauss(m.archIndex, archT, 0.08),
+    toeRatio: gauss(m.toeRatio, rub.toeRatioTarget, 0.07),
+    heel: gauss(m.heelRatio, rub.heelTarget, 0.09),
     texture: lin(m.toneCv, 0.04, 0.22),
     smoothness: lin(m.hf, 0.008, 0.09),
     nails: lin(m.nailCv, 0.01, 0.15),
-    structure: gauss(m.lw, rub.lwTarget, 0.35),
+    structure: gauss(m.lw, rub.lwTarget, 0.5),
     shape: clamp(shape, 0, 100),
   }
   for (const key in s) s[key] = Math.round(s[key])
@@ -81,4 +81,16 @@ export function grade(o) {
   if (o >= 72) return { g: 'B', label: 'Solid foot card' }
   if (o >= 62) return { g: 'C', label: 'Respectable foot card' }
   return { g: 'D', label: 'Underdog foot card' }
+}
+
+// Bots are drawn feet, which are cleaner than any real photo, so their scores are scaled by
+// difficulty: quality 0.15 (Rookie) lands well below a decent real scan, 0.95 (Legend) near the top.
+export function botScored(m, rub, quality = 0.5) {
+  const base = scoreMetrics(m, rub)
+  const k = 0.6 + 0.4 * Math.max(0, Math.min(1, quality))
+  const s = {}
+  for (const key in base.scores) s[key] = Math.max(12, Math.round(base.scores[key] * k))
+  let tw = 0, acc = 0
+  for (const c of CATS) { const wt = rub.weights[c.id] ?? 1; tw += wt; acc += wt * s[c.id] }
+  return { scores: s, overall: tw ? Math.round((acc / tw) * 10) / 10 : 0 }
 }

@@ -3,7 +3,7 @@ import Scanner, { buildResult, FootGlyph } from './components/Scanner.jsx'
 import FootOverlay from './components/FootOverlay.jsx'
 import Arena from './components/Arena.jsx'
 import { Modal, Radar, ScoreBars, ShareModal, SimTag, TierBadge, useCountUp } from './components/ui.jsx'
-import { CATS, DEFAULT_RUBRIC, PRESETS, SHAPE_INFO, applyPreset, grade, scoreMetrics } from './lib/rubric.js'
+import { CATS, DEFAULT_RUBRIC, PRESETS, SHAPE_INFO, applyPreset, botScored, grade, scoreMetrics } from './lib/rubric.js'
 import { AI_LEVELS, START_ELO, TIERS, eloToQuality, eloUpdate, leaderboardPlayers, makePlayer, tierOf } from './lib/game.js'
 import { synthFoot, hashStr, SHAPES } from './lib/synth.js'
 import { LOADING, uid } from './lib/store.js'
@@ -258,7 +258,7 @@ export function Battle({ app }) {
       {step === 'fight' && mine && theirs && (
         <Arena key={round} rubric={app.rubric} sound={app.prefs.sound}
           left={{ name: app.profile.handle || 'You', result: mine, color: ME }}
-          right={{ name: oppName, result: theirs, color: THEM }}
+          right={{ name: oppName, result: theirs, color: THEM, scored: opp.type === 'ai' ? botScored(theirs.metrics, app.rubric, opp.level.quality) : undefined }}
           onFinish={(w, L, R) => { setFinal({ w, L, R }); app.addHistory({ mode: opp.type === 'ai' ? 'Battle · AI' : 'Battle · Local', opponent: oppName, you: L.overall, them: R.overall, result: w === 'left' ? 'Win' : w === 'right' ? 'Loss' : 'Draw', simulated: theirs.simulated || mine.simulated }) }}>
           <div className="mt-5 flex flex-wrap justify-center gap-2">
             <button className="btn-neon" onClick={rematch}>Rematch</button>
@@ -386,7 +386,7 @@ function PracticeRanked({ app }) {
           )}
           {step === 'oppscan' && opp && <Scanner key={'o' + n} label={`${opp.name} is scanning…`} accent={THEM} sound={app.prefs.sound} auto={{ seed: opp.seed + n * 7, quality: eloToQuality(opp.elo), name: opp.name }} onDone={r => { setTheirs(r); setStep('fight') }} />}
           {step === 'fight' && mine && theirs && (
-            <Arena key={'f' + n} rubric={app.rubric} sound={app.prefs.sound} left={{ name: profile.handle || 'You', result: mine, color: ME }} right={{ name: opp.name, result: theirs, color: THEM }} onFinish={finish}>
+            <Arena key={'f' + n} rubric={app.rubric} sound={app.prefs.sound} left={{ name: profile.handle || 'You', result: mine, color: ME }} right={{ name: opp.name, result: theirs, color: THEM, scored: botScored(theirs.metrics, app.rubric, eloToQuality(opp.elo)) }} onFinish={finish}>
               {delta && (
                 <div className="panel anim-pop mt-4 p-5 text-center">
                   <div className={`font-display text-5xl font-bold ${delta.d >= 0 ? 'text-neon text-glow' : 'text-hot'}`}>{delta.d >= 0 ? '+' : ''}{delta.d} ELO</div>

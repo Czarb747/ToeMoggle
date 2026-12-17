@@ -111,9 +111,10 @@ export default function Scanner({ label = 'Your foot', onDone, sound, auto, last
         if (mc) {
           mc.width = c.width; mc.height = c.height
           const g = mc.getContext('2d'); g.clearRect(0, 0, c.width, c.height)
-          if (mask && good) {
+          if (mask && good && a.mask) {
+            const fm = a.mask
             const img = g.createImageData(c.width, c.height)
-            for (let i = 0; i < mask.length; i++) if (mask[i]) { img.data[i * 4] = 61; img.data[i * 4 + 1] = 255; img.data[i * 4 + 2] = 139; img.data[i * 4 + 3] = 95 }
+            for (let i = 0; i < fm.length; i++) if (fm[i]) { img.data[i * 4] = 61; img.data[i * 4 + 1] = 255; img.data[i * 4 + 2] = 139; img.data[i * 4 + 3] = 95 }
             g.putImageData(img, 0, 0)
           }
         }

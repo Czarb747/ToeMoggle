@@ -222,19 +222,59 @@ function componentAt(mask, w, h) {
   return { mask: filled.mask, area: filled.area, core: best.core / Math.max(1, coreTotal) }
 }
 
+// Trim a foot mask down to the foot: drop pixels whose colour doesn't match the skin at the
+// centre of the guide (jeans, socks, floor, walls), drop anything well outside the guide,
+// cut thin bridges, then keep the piece that covers the guide's centre.
+export function refineFootMask(data, mask, w, h) {
+  const N = w * h
+  const cb = new Float32Array(N), cr = new Float32Array(N), Y = new Float32Array(N)
+  for (let i = 0; i < N; i++) {
+    const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2]
+    Y[i] = 0.299 * r + 0.587 * g + 0.114 * b
+    cb[i] = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b
+    cr[i] = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b
+  }
+  // skin model from the centre core of the mask (median + MAD, robust to a bit of leak)
+  const sb = [], sr = [], sy = []
+  for (let y = Math.round(h * 0.3); y < h * 0.72; y++) for (let x = Math.round(w * 0.4); x < w * 0.6; x++) {
+    const i = y * w + x; if (mask[i]) { sb.push(cb[i]); sr.push(cr[i]); sy.push(Y[i]) }
+  }
+  if (sb.length < 30) return null
+  const med = a => { const t = Float32Array.from(a).sort(); return t[t.length >> 1] }
+  const mad = (a, m) => med(a.map(v => Math.abs(v - m)))
+  const mb = med(sb), mr = med(sr), my = med(sy)
+  const db = Math.max(3.5, mad(sb, mb) * 1.48), dr = Math.max(3.5, mad(sr, mr) * 1.48), dy = Math.max(22, mad(sy, my) * 1.48)
+  let m = new Uint8Array(N), before = 0
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x
+    if (!mask[i]) continue
+    before++
+    const e = ((x / w - GUIDE.cx) / GUIDE.rx) ** 2 + ((y / h - GUIDE.cy) / GUIDE.ry) ** 2
+    if (e > 1.35) continue
+    const d = ((cb[i] - mb) / db) ** 2 + ((cr[i] - mr) / dr) ** 2 + ((Y[i] - my) / (dy * 2.2)) ** 2
+    m[i] = d < (e > 1 ? 6 : 10) ? 1 : 0
+  }
+  m = smoothMask(m, w, h)
+  const r = Math.max(1, Math.round(Math.min(w, h) / 45))
+  m = erodeDilate(erodeDilate(m, w, h, r, true), w, h, r, false)
+  const res = componentAt(m, w, h)
+  if (!res || res.area < before * 0.25 || res.area < N * 0.03) return null
+  return res
+}
+
 export function analyzePixels({ data, w, h }, opts = {}) {
   const N = w * h
   let seg = null
   if (opts.mask) {
     let m = smoothMask(opts.mask, w, h)
-    const res = componentAt(m, w, h)
+    const res = (opts.refine !== false && refineFootMask(data, m, w, h)) || componentAt(m, w, h)
     if (res && res.area > N * 0.03) {
       const lum = new Float32Array(N)
       for (let i = 0; i < N; i++) lum[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2]
       seg = { mask: res.mask, area: res.area, lum, quality: 1, guided: true, ai: true }
     }
   }
-  if (!seg && opts.guided !== false) seg = segmentGuided(data, w, h)
+  if (!seg && opts.guided !== false) { seg = segmentGuided(data, w, h); if (seg) { const rf = refineFootMask(data, seg.mask, w, h); if (rf) seg = { ...seg, mask: rf.mask, area: rf.area } } }
   if (!seg?.ai && (!seg || seg.quality < 0.45)) { const alt = segment(data, w, h); if (!seg || alt.quality > seg.quality + 0.15) seg = alt }
   const { mask, area, lum, quality } = seg
   const guided = !!seg.guided
@@ -389,7 +429,7 @@ export function analyzePixels({ data, w, h }, opts = {}) {
   if (lw < 1.5 || lw > 4.6 || frac < 0.03) return { ok: false, reason: 'Could not lock onto a foot inside the guide.' }
   const confidence = clamp(quality * 0.6 + (lw > 1.7 && lw < 4.2 ? 0.25 : 0) + (cnt > 200 ? 0.15 : 0))
   return {
-    ok: true, confidence, ai: !!seg.ai,
+    ok: true, confidence, ai: !!seg.ai, mask,
     metrics: { alignRms, symmetry, archIndex, toeRatio, heelRatio, heelRound, toneCv, hf, nailCv, lw, toeCount, shape, shapeConf, shapeProfile: p },
     geo: { left: left2, right: right2, tips, landmarks, center: [cx / w, cy / h], aspect: w / h },
   }

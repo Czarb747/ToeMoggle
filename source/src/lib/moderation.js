@@ -15,30 +15,41 @@ export function loadModerator() {
   return pending
 }
 
-// Returns { flagged, probs } for a video/canvas/image element.
+// Classifies a small copy of the frame (keeps the main thread responsive on phones and tablets).
+// Only the explicit classes count. "Sexy" fires on plain bare legs, so it is ignored.
+let small = null
 export async function check(el) {
   const m = await loadModerator()
-  if (!el || (el.videoWidth === 0 && el.tagName === 'VIDEO')) return { flagged: false, probs: {} }
-  const r = await m.classify(el)
+  if (!el || (el.tagName === 'VIDEO' && (!el.videoWidth || el.readyState < 2))) return { flagged: false, suspect: false, probs: {} }
+  if (!small) { small = document.createElement('canvas'); small.width = 224; small.height = 224 }
+  const sw = el.videoWidth || el.width, sh = el.videoHeight || el.height
+  const sc = Math.max(224 / sw, 224 / sh)
+  small.getContext('2d').drawImage(el, (224 - sw * sc) / 2, (224 - sh * sc) / 2, sw * sc, sh * sc)
+  const r = await m.classify(small)
   const probs = Object.fromEntries(r.map(x => [x.className, x.probability]))
-  const flagged = (probs.Porn || 0) + (probs.Hentai || 0) > 0.6 || (probs.Sexy || 0) > 0.8
-  return { flagged, probs }
+  const explicit = (probs.Porn || 0) + (probs.Hentai || 0)
+  return { flagged: explicit > 0.85, suspect: explicit > 0.7, probs }
 }
 
-// Watches an element on an interval. Calls onFlag after 2 of the last 3 checks flag; onClean after the first clean check.
+// Watches an element on an interval. onCheck(suspect) after every check (use it to blur);
+// onFlag after 3 of the last 4 checks are clearly explicit; onClean after the first clean check.
 export function watch(getEl, { onFlag, onClean, onCheck, every = 1000 }) {
   let alive = true, hist = [], cleanSent = false, t
   const tick = async () => {
     if (!alive) return
     try {
-      const { flagged } = await check(getEl())
-      hist = [...hist.slice(-2), flagged]
-      onCheck?.(flagged)
-      if (hist.filter(Boolean).length >= 2) { alive = false; onFlag?.(); return }
-      if (!flagged && !cleanSent && getEl()?.videoWidth) { cleanSent = true; onClean?.() }
+      const el = getEl()
+      if (el && !document.hidden) {
+        const { flagged, suspect } = await check(el)
+        if (!alive) return
+        hist = [...hist.slice(-3), flagged]
+        onCheck?.(suspect)
+        if (hist.filter(Boolean).length >= 3) { alive = false; onFlag?.(); return }
+        if (!suspect && !cleanSent && getEl()?.videoWidth) { cleanSent = true; onClean?.() }
+      }
     } catch { /* model not ready; try again */ }
     if (alive) t = setTimeout(tick, every)
   }
-  tick()
+  t = setTimeout(tick, 300)
   return () => { alive = false; clearTimeout(t) }
 }
