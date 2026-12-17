@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import ToeTap from './components/ToeTap.jsx'
 import Scanner from './components/Scanner.jsx'
 import Arena from './components/Arena.jsx'
 import { FootGlyph } from './components/Scanner.jsx'
@@ -163,6 +164,7 @@ export default function OnlineRanked({ app, onReport }) {
               <div className="relative mx-auto h-24 w-24 rounded-full border-2 border-neon ring-pulse" />
               <p className="mt-6 font-display text-2xl text-neon">Searching for players… {Math.floor(wait / 60)}:{String(wait % 60).padStart(2, '0')}</p>
               <p className="mt-1 text-sm text-white/50">Range widens the longer you wait. Keep this screen open.</p>
+              <div className="mt-5"><ToeTap sound={app.prefs.sound} /></div>
               {wait >= 40 && <p className="mx-auto mt-3 max-w-sm text-sm text-volt">Nobody's queued right now. Send a friend the link, or practice against a bot while you wait.</p>}
               <div className="mt-5 flex flex-wrap justify-center gap-2">
                 <button className="btn-ghost" onClick={cancel}>Cancel</button>
