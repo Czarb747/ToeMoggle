@@ -28,6 +28,8 @@ export default function FriendMatch({ app, onExit }) {
   const [theirBubbles, pushTheir] = useBubbles()
   const [myBubbles, pushMine] = useBubbles()
   const [report, setReport] = useState(false)
+  const [facing, setFacing] = useState('user')
+  const [flipping, setFlipping] = useState(false)
 
   const localRef = useRef(null), remoteRef = useRef(null)
   const streamRef = useRef(null), pcRef = useRef(null), chRef = useRef(null)
@@ -51,12 +53,31 @@ export default function FriendMatch({ app, onExit }) {
     cleanup(); okRef.current = false; setEnded(reason); setStep('choose'); setRemoteOk(false); setMine(null); setTheirs(null)
   }
 
+  const getCam = f => navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: f }, width: { ideal: 960 } }, audio: false })
+  // switch front/back camera mid-call: swap the track the friend receives, keep the call up
+  const flipCamera = async () => {
+    if (flipping) return
+    const next = facing === 'user' ? 'environment' : 'user'
+    setFlipping(true)
+    const old = streamRef.current
+    old?.getVideoTracks().forEach(t => t.stop()) // iPhones only allow one camera at a time
+    let ns, used = next
+    try { ns = await getCam(next) } catch { used = facing; try { ns = await getCam(facing) } catch { setErr('Could not switch cameras.'); setFlipping(false); return } }
+    const nt = ns.getVideoTracks()[0]
+    const sender = pcRef.current?.getSenders().find(x => x.track?.kind === 'video' || x.track === null)
+    if (sender) await sender.replaceTrack(nt).catch(() => {})
+    streamRef.current = ns
+    const v = localRef.current
+    if (v) { v.srcObject = ns; v.play().catch(() => {}) }
+    setFacing(used); setFlipping(false)
+  }
+
   const startCamera = async () => {
-    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 960 } }, audio: false })
+    const s = await getCam(facing)
     streamRef.current = s
     if (localRef.current) { localRef.current.srcObject = s; localRef.current.play().catch(() => {}) }
     // check my own outgoing video too: stop sending if it flags
-    stops.current.push(watch(() => localRef.current, { every: 2500, onFlag: () => { s.getVideoTracks().forEach(t => (t.enabled = false)); endCall('moderation-self') } }))
+    stops.current.push(watch(() => localRef.current, { every: 2500, onFlag: () => { streamRef.current?.getVideoTracks().forEach(t => (t.enabled = false)); endCall('moderation-self') } }))
     return s
   }
 
@@ -217,7 +238,8 @@ export default function FriendMatch({ app, onExit }) {
               <div className="mb-2 font-display font-bold text-neon">{app.profile.handle ? myName + ' (you)' : 'You'}</div>
               {step === 'scan' && !mine
                 ? <Scanner key={'fs' + round} liveOnly compact stream={streamRef.current} label="Scan your foot" sound={app.prefs.sound} onDone={onScan} onLive={sendLive} />
-                : <div className="relative overflow-hidden rounded-md bg-black"><video ref={el => { localRef.current = el; if (el && streamRef.current && el.srcObject !== streamRef.current) { el.srcObject = streamRef.current; el.play().catch(() => {}) } }} playsInline muted autoPlay className="aspect-[3/4] w-full object-cover" /></div>}
+                : <div className="relative overflow-hidden rounded-md bg-black"><video ref={el => { localRef.current = el; if (el && streamRef.current && el.srcObject !== streamRef.current) { el.srcObject = streamRef.current; el.play().catch(() => {}) } }} playsInline muted autoPlay className={`aspect-[3/4] w-full object-cover ${facing === 'user' ? '-scale-x-100' : ''}`} />
+                  <button type="button" onClick={flipCamera} disabled={flipping} className="btn-ghost absolute bottom-2 right-2 !min-h-[40px] !px-3 text-sm" aria-label="Switch camera">{flipping ? 'Switching…' : facing === 'user' ? 'Back camera' : 'Front camera'}</button></div>}
               {step === 'scan' && mine && <p className="mt-2 text-center font-display text-neon">Locked in. Waiting for {friendName}…</p>}
               <Bubbles items={myBubbles} />
             </div>
